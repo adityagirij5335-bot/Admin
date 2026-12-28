@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -23,13 +22,86 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Game ko Android app banayein
+        run: |
+          mkdir -p /tmp/web
+          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z" -d /tmp/web; done
+          cp -r . /tmp/web/repo
+          page=$(find /tmp/web -name index.html | head -1)
+          if [ -z "$page" ]; then echo "index.html nahi mila. Game ki zip upload karein."; exit 1; fi
+          mkdir -p apk/app/src/main/assets apk/app/src/main/java/com/aditya/racing
+          cp -r "$(dirname "$page")"/. apk/app/src/main/assets/
+
+          cat > apk/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+              plugins { id 'com.android.application' version '8.5.2' }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          include ':app'
+          EOF
+
+          cat > apk/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.aditya.racing'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.aditya.racing'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > apk/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Aditya Racing"
+                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > apk/app/src/main/java/com/aditya/racing/MainActivity.java <<'EOF'
+          package com.aditya.racing;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.setWebViewClient(new WebViewClient());
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          EOF
 
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle -p apk assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Aditya-Racing-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          
+          path: apk/app/build/outputs/apk/debug/app-debug.apk
